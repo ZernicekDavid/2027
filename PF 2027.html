@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>PF 2027 – Chyť své štěstí!</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+            margin: 0;
+            padding: 0;
+        }
+        body {
+            background: radial-gradient(circle at bottom, #1b2735 0%, #090a0f 100%);
+            color: #fff;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            overflow: hidden;
+            touch-action: none; /* Zabrání posouvání stránky při tažení prstem */
+            height: 100vh;
+            width: 100vw;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+        #ui {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            right: 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            pointer-events: none;
+            font-size: 18px;
+            font-weight: bold;
+            text-shadow: 0 2px 4px rgba(0,0,0,0.8);
+        }
+        .progress-container {
+            width: 60%;
+            height: 16px;
+            background: rgba(255, 255, 255, 0.2);
+            border-radius: 10px;
+            overflow: hidden;
+            border: 1px solid rgba(255,255,255,0.4);
+        }
+        #progress-bar {
+            width: 0%;
+            height: 100%;
+            background: linear-gradient(90deg, #f6d365 0%, #fda085 100%);
+            transition: width 0.2s ease-out;
+        }
+        #overlay {
+            position: absolute;
+            inset: 0;
+            background: rgba(9, 10, 15, 0.85);
+            backdrop-filter: blur(5px);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            text-align: center;
+            padding: 30px;
+            z-index: 10;
+        }
+        h1 {
+            font-size: 2.2rem;
+            margin-bottom: 15px;
+            background: linear-gradient(45deg, #ffd700, #ff8c00, #ff0080);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        p {
+            font-size: 1.1rem;
+            line-height: 1.5;
+            margin-bottom: 25px;
+            color: #e0e0e0;
+            max-width: 400px;
+        }
+        button {
+            background: linear-gradient(45deg, #ff8c00, #ff0080);
+            border: none;
+            padding: 15px 35px;
+            color: white;
+            font-size: 1.2rem;
+            font-weight: bold;
+            border-radius: 50px;
+            cursor: pointer;
+            box-shadow: 0 4px 15px rgba(255, 0, 128, 0.4);
+            transition: transform 0.1s;
+        }
+        button:active {
+            transform: scale(0.95);
+        }
+        .hidden {
+            display: none !important;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="ui">
+        <span>Štěstí 2027:</span>
+        <div class="progress-container">
+            <div id="progress-bar"></div>
+        </div>
+        <span id="score-text">0%</span>
+    </div>
+
+    <div id="overlay">
+        <h1 id="title">Mise: Rok 2027</h1>
+        <p id="desc">Posouvej raketu prstem po displeji.<br>Chytej 🍀, 💰 a ❤️ pro nabití roku 2027.<br>Vyhni se ⚡ (stresu)!</p>
+        <button id="start-btn">Odstartovat hru</button>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const overlay = document.getElementById('overlay');
+        const startBtn = document.getElementById('start-btn');
+        const titleEl = document.getElementById('title');
+        const descEl = document.getElementById('desc');
+        const progressBar = document.getElementById('progress-bar');
+        const scoreText = document.getElementById('score-text');
+
+        let width, height;
+        function resize() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        // Herní proměnné
+        let gameState = 'START'; // START, PLAYING, WIN
+        let score = 0;
+        const targetScore = 100;
+        let items = [];
+        let particles = [];
+        let stars = [];
+
+        // Hráč (Raketa)
+        const player = {
+            x: width / 2,
+            y: height - 90,
+            size: 45,
+            emoji: '🚀'
+        };
+
+        // Generování hvězd na pozadí
+        for (let i = 0; i < 60; i++) {
+            stars.push({
+                x: Math.random() * width,
+                y: Math.random() * height,
+                radius: Math.random() * 1.5,
+                alpha: Math.random()
+            });
+        }
+
+        // Ovládání dotykem i myší
+        function updatePlayerX(clientX) {
+            if (gameState !== 'PLAYING') return;
+            player.x = Math.max(30, Math.min(width - 30, clientX));
+        }
+
+        canvas.addEventListener('touchmove', (e) => {
+            e.preventDefault();
+            updatePlayerX(e.touches[0].clientX);
+        }, { passive: false });
+
+        canvas.addEventListener('touchstart', (e) => {
+            updatePlayerX(e.touches[0].clientX);
+        }, { passive: false });
+
+        canvas.addEventListener('mousemove', (e) => {
+            updatePlayerX(e.clientX);
+        });
+
+        // Typy padajících objektů
+        const itemTypes = [
+            { emoji: '🍀', points: 10, type: 'good' },
+            { emoji: '💰', points: 15, type: 'good' },
+            { emoji: '❤️', points: 10, type: 'good' },
+            { emoji: '🥂', points: 20, type: 'good' },
+            { emoji: '⚡', points: -15, type: 'bad' }
+        ];
+
+        function spawnItem() {
+            const template = itemTypes[Math.floor(Math.random() * itemTypes.length)];
+            items.push({
+                x: Math.random() * (width - 60) + 30,
+                y: -30,
+                speed: Math.random() * 2.5 + 3.5,
+                size: 32,
+                ...template
+            });
+        }
+
+        // Ohňostroj (částice)
+        function createFirework(x, y) {
+            const colors = ['#ff0044', '#ffd700', '#00ffcc', '#ff8c00', '#bd00ff', '#ffffff'];
+            const color = colors[Math.floor(Math.random() * colors.length)];
+            for (let i = 0; i < 45; i++) {
+                const angle = (Math.PI * 2 / 45) * i;
+                const speed = Math.random() * 5 + 2;
+                particles.push({
+                    x: x,
+                    y: y,
+                    vx: Math.cos(angle) * speed,
+                    vy: Math.sin(angle) * speed,
+                    color: color,
+                    alpha: 1,
+                    decay: Math.random() * 0.02 + 0.015
+                });
+            }
+        }
+
+        function updateScore(change) {
+            score = Math.max(0, Math.min(targetScore, score + change));
+            progressBar.style.width = score + '%';
+            scoreText.innerText = score + '%';
+
+            if (score >= targetScore && gameState === 'PLAYING') {
+                winGame();
+            }
+        }
+
+        function winGame() {
+            gameState = 'WIN';
+            items = [];
+            
+            // Spustit sérii ohňostrojů
+            let fireworkCount = 0;
+            const fwInterval = setInterval(() => {
+                createFirework(
+                    Math.random() * (width * 0.8) + width * 0.1,
+                    Math.random() * (height * 0.5) + height * 0.1
+                );
+                fireworkCount++;
+                if (fireworkCount > 15) clearInterval(fwInterval);
+            }, 400);
+
+            setTimeout(() => {
+                titleEl.innerText = "✨ PF 2027! ✨";
+                descEl.innerHTML = "Mise splněna!<br><br>Přeji Ti v novém roce pevné zdraví, nekonečno důvodů k úsměvu, spoustu splněných snů a nulový stres.<br><br><strong>Šťastný nový rok! 🥂</strong>";
+                startBtn.innerText = "Hrát znovu";
+                overlay.classList.remove('hidden');
+            }, 1500);
+        }
+
+        let lastSpawn = 0;
+        function loop(timestamp) {
+            ctx.clearRect(0, 0, width, height);
+
+            // Vykreslení hvězd
+            ctx.fillStyle = '#ffffff';
+            stars.forEach(s => {
+                ctx.globalAlpha = s.alpha;
+                ctx.beginPath();
+                ctx.arc(s.x, s.y, s.radius, 0, Math.PI * 2);
+                ctx.fill();
+            });
+            ctx.globalAlpha = 1;
+
+            if (gameState === 'PLAYING') {
+                // Generování položek
+                if (timestamp - lastSpawn > 550) {
+                    spawnItem();
+                    lastSpawn = timestamp;
+                }
+
+                // Pohyb a vykreslení položek
+                ctx.font = '32px Arial';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+
+                for (let i = items.length - 1; i >= 0; i--) {
+                    let it = items[i];
+                    it.y += it.speed;
+                    ctx.fillText(it.emoji, it.x, it.y);
+
+                    // Kolize s hráčem
+                    const dist = Math.hypot(player.x - it.x, player.y - it.y);
+                    if (dist < (player.size / 2 + it.size / 2)) {
+                        updateScore(it.points);
+                        createFirework(it.x, it.y); // Malý efekt při chycení
+                        items.splice(i, 1);
+                        continue;
+                    }
+
+                    // Mimo obrazovku
+                    if (it.y > height + 40) {
+                        items.splice(i, 1);
+                    }
+                }
+
+                // Vykreslení hráče (rakety)
+                ctx.font = player.size + 'px Arial';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(player.emoji, player.x, player.y);
+            }
+
+            // Vykreslení částic ohňostroje
+            for (let i = particles.length - 1; i >= 0; i--) {
+                let p = particles[i];
+                p.x += p.vx;
+                p.y += p.vy;
+                p.vy += 0.05; // Jemná gravitace
+                p.alpha -= p.decay;
+
+                if (p.alpha <= 0) {
+                    particles.splice(i, 1);
+                    continue;
+                }
+
+                ctx.save();
+                ctx.globalAlpha = p.alpha;
+                ctx.fillStyle = p.color;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, 3, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            }
+
+            requestAnimationFrame(loop);
+        }
+
+        // Spuštění / Restart hry
+        startBtn.addEventListener('click', () => {
+            score = 0;
+            items = [];
+            particles = [];
+            updateScore(0);
+            player.x = width / 2;
+            player.y = height - 90;
+            gameState = 'PLAYING';
+            overlay.classList.add('hidden');
+        });
+
+        // Start hlavní smyčky
+        requestAnimationFrame(loop);
+    </script>
+</body>
+</html>
